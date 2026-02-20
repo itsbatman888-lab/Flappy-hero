@@ -1,0 +1,242 @@
+import IPython
+from IPython.display import display, HTML
+
+# This version allows for REAL-TIME face replacement using your photo.
+# It uses the browser's FileReader to process your image locally.
+
+game_html = """
+<div id="game-wrapper" style="text-align: center; background: #0f172a; padding: 20px; border-radius: 15px; font-family: 'Segoe UI', sans-serif;">
+    <div id="game-container" style="position: relative; width: 400px; height: 600px; margin: 0 auto; overflow: hidden; border: 4px solid #1e293b; border-radius: 10px; background: #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,0.5);">
+        <canvas id="gameCanvas" width="400" height="600" style="display: block;"></canvas>
+        
+        <!-- UI Overlay -->
+        <div id="ui-layer" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; color: white;">
+            <div id="score" style="margin-top: 20px; font-size: 48px; font-weight: 900; opacity: 0.8; text-shadow: 0 4px 10px rgba(0,0,0,0.5);">0</div>
+            
+            <!-- Start Menu -->
+            <div id="start-menu" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(15, 23, 42, 0.95); padding: 30px; border-radius: 24px; width: 280px; border: 1px solid rgba(59, 130, 246, 0.3); backdrop-filter: blur(10px);">
+                <h2 style="margin: 0 0 5px 0; font-size: 26px; font-weight: 900; letter-spacing: -1px;">FLAPPY HERO</h2>
+                <p style="font-size: 12px; color: #60a5fa; margin-bottom: 20px; text-transform: uppercase; font-weight: 700;">Personal Edition</p>
+                
+                <div id="preview-container" style="width: 100px; height: 100px; margin: 0 auto 20px auto; border-radius: 50%; border: 4px solid #3b82f6; overflow: hidden; background: #0f172a; display: flex; align-items: center; justify-content: center; position: relative; box-shadow: 0 0 20px rgba(59, 130, 246, 0.4);">
+                    <canvas id="avatar-canvas" width="100" height="100" style="width: 100%; height: 100%; object-fit: cover;"></canvas>
+                </div>
+
+                <label for="face-upload" style="display: block; background: rgba(255,255,255,0.05); color: #cbd5e1; padding: 10px; border-radius: 12px; cursor: pointer; font-size: 13px; border: 1px dashed #475569; margin-bottom: 15px; transition: 0.2s;">
+                    📸 Change Photo
+                    <input type="file" id="face-upload" accept="image/*" style="display: none;">
+                </label>
+
+                <button id="start-btn" style="width: 100%; background: linear-gradient(135deg, #3b82f6, #2563eb); color: white; border: none; padding: 14px; border-radius: 16px; font-weight: 800; cursor: pointer; font-size: 16px; box-shadow: 0 4px 15px rgba(37, 99, 235, 0.4);">START GAME</button>
+                <p style="font-size: 11px; color: #64748b; margin-top: 15px;">SPACE or CLICK to fly</p>
+            </div>
+
+            <!-- Game Over Menu -->
+            <div id="game-over" style="display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: auto; background: rgba(15, 23, 42, 0.95); padding: 35px; border-radius: 24px; width: 260px; border: 1px solid #ef4444; backdrop-filter: blur(10px);">
+                <h2 style="margin: 0; color: #ef4444; font-weight: 900; font-size: 28px;">CRASHED!</h2>
+                <div style="font-size: 40px; margin: 15px 0;" id="final-score">0</div>
+                <button id="retry-btn" style="width: 100%; background: #ef4444; color: white; border: none; padding: 14px; border-radius: 16px; font-weight: 800; cursor: pointer; font-size: 16px;">TRY AGAIN</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const avatarCanvas = document.getElementById('avatar-canvas');
+    const actx = avatarCanvas.getContext('2d');
+    
+    const scoreEl = document.getElementById('score');
+    const startMenu = document.getElementById('start-menu');
+    const gameOverMenu = document.getElementById('game-over');
+    const startBtn = document.getElementById('start-btn');
+    const retryBtn = document.getElementById('retry-btn');
+    const faceUpload = document.getElementById('face-upload');
+
+    // Default Avatar Drawing (SVG likeness)
+    function drawDefaultAvatar(targetCtx, size) {
+        targetCtx.clearRect(0, 0, size, size);
+        const s = size / 100;
+        // Skin
+        targetCtx.fillStyle = '#eac0a3';
+        targetCtx.beginPath();
+        targetCtx.arc(50*s, 45*s, 35*s, 0, Math.PI*2);
+        targetCtx.fill();
+        // Hair (based on your photo)
+        targetCtx.fillStyle = '#2d2a2e';
+        targetCtx.beginPath();
+        targetCtx.moveTo(15*s, 45*s);
+        targetCtx.quadraticCurveTo(15*s, 10*s, 50*s, 5*s);
+        targetCtx.quadraticCurveTo(85*s, 10*s, 85*s, 45*s);
+        targetCtx.lineTo(85*s, 30*s);
+        targetCtx.quadraticCurveTo(50*s, 0, 15*s, 30*s);
+        targetCtx.fill();
+        // Eyes
+        targetCtx.fillStyle = '#000';
+        targetCtx.beginPath();
+        targetCtx.arc(40*s, 45*s, 3*s, 0, Math.PI*2);
+        targetCtx.arc(60*s, 45*s, 3*s, 0, Math.PI*2);
+        targetCtx.fill();
+        // Jacket (Black with blue collar)
+        targetCtx.fillStyle = '#1e3a8a';
+        targetCtx.beginPath();
+        targetCtx.moveTo(15*s, 75*s);
+        targetCtx.lineTo(30*s, 100*s);
+        targetCtx.lineTo(70*s, 100*s);
+        targetCtx.lineTo(85*s, 75*s);
+        targetCtx.fill();
+        targetCtx.fillStyle = '#0f172a';
+        targetCtx.beginPath();
+        targetCtx.moveTo(15*s, 75*s);
+        targetCtx.lineTo(35*s, 75*s);
+        targetCtx.lineTo(50*s, 95*s);
+        targetCtx.lineTo(65*s, 75*s);
+        targetCtx.lineTo(85*s, 75*s);
+        targetCtx.lineTo(85*s, 100*s);
+        targetCtx.lineTo(15*s, 100*s);
+        targetCtx.fill();
+    }
+
+    let playerImg = null;
+
+    function createPlayerImageFromCanvas() {
+        playerImg = new Image();
+        playerImg.src = avatarCanvas.toDataURL();
+    }
+
+    // Handle User Image Upload
+    faceUpload.onchange = function(e) {
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            const img = new Image();
+            img.onload = function() {
+                actx.clearRect(0,0,100,100);
+                actx.save();
+                actx.beginPath();
+                actx.arc(50, 50, 50, 0, Math.PI*2);
+                actx.clip();
+                // Draw image centered and cropped
+                const aspect = img.width / img.height;
+                let drawW, drawH, offsetX, offsetY;
+                if (aspect > 1) {
+                    drawH = 100; drawW = 100 * aspect;
+                    offsetX = -(drawW - 100) / 2; offsetY = 0;
+                } else {
+                    drawW = 100; drawH = 100 / aspect;
+                    offsetX = 0; offsetY = -(drawH - 100) / 2;
+                }
+                actx.drawImage(img, offsetX, offsetY, drawW, drawH);
+                actx.restore();
+                createPlayerImageFromCanvas();
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(e.target.files[0]);
+    };
+
+    // Initialization
+    drawDefaultAvatar(actx, 100);
+    createPlayerImageFromCanvas();
+
+    // Game Constants
+    const GRAVITY = 0.22;
+    const JUMP = -5;
+    const PIPE_WIDTH = 65;
+    const PIPE_GAP = 170;
+    const PIPE_SPEED = 2.8;
+
+    let state = 'START';
+    let player = { x: 60, y: 300, v: 0, w: 55, h: 55 };
+    let pipes = [];
+    let score = 0;
+    let frames = 0;
+
+    function reset() {
+        player.y = 300; player.v = 0;
+        pipes = []; score = 0; frames = 0;
+        scoreEl.innerText = '0';
+    }
+
+    function spawnPipe() {
+        const top = Math.random() * (canvas.height - PIPE_GAP - 120) + 60;
+        pipes.push({ x: canvas.width, top: top, passed: false });
+    }
+
+    function update() {
+        if (state !== 'PLAYING') return;
+        player.v += GRAVITY;
+        player.y += player.v;
+        if (player.y + player.h > canvas.height || player.y < 0) endGame();
+        if (frames % 90 === 0) spawnPipe();
+        pipes.forEach((p, i) => {
+            p.x -= PIPE_SPEED;
+            if (player.x + 12 < p.x + PIPE_WIDTH && player.x + player.w - 12 > p.x &&
+                (player.y + 12 < p.top || player.y + player.h - 12 > p.top + PIPE_GAP)) endGame();
+            if (!p.passed && p.x + PIPE_WIDTH < player.x) {
+                p.passed = true; score++; scoreEl.innerText = score;
+            }
+            if (p.x < -PIPE_WIDTH) pipes.splice(i, 1);
+        });
+        frames++;
+    }
+
+    function draw() {
+        // Gradient BG
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        bgGrad.addColorStop(0, '#1e293b');
+        bgGrad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // Stars
+        ctx.fillStyle = "rgba(255,255,255,0.15)";
+        for(let i=0; i<40; i++) {
+            ctx.beginPath();
+            ctx.arc((i*133)%canvas.width, (i*257)%canvas.height, 1, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        pipes.forEach(p => {
+            ctx.fillStyle = '#1e293b';
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 3;
+            // Top
+            ctx.fillRect(p.x, 0, PIPE_WIDTH, p.top);
+            ctx.strokeRect(p.x, -5, PIPE_WIDTH, p.top + 5);
+            // Bottom
+            ctx.fillRect(p.x, p.top + PIPE_GAP, PIPE_WIDTH, canvas.height);
+            ctx.strokeRect(p.x, p.top + PIPE_GAP, PIPE_WIDTH, canvas.height + 5);
+        });
+
+        // Draw Player
+        ctx.save();
+        ctx.translate(player.x + player.w/2, player.y + player.h/2);
+        ctx.rotate(Math.min(Math.PI/4, Math.max(-Math.PI/4, player.v * 0.1)));
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = 'rgba(59, 130, 246, 0.5)';
+        ctx.drawImage(playerImg, -player.w/2, -player.h/2, player.w, player.h);
+        ctx.restore();
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+
+    function endGame() {
+        state = 'OVER';
+        document.getElementById('final-score').innerText = score;
+        gameOverMenu.style.display = 'block';
+    }
+
+    function jump() { if (state === 'PLAYING') player.v = JUMP; }
+
+    startBtn.onclick = () => { reset(); state = 'PLAYING'; startMenu.style.display = 'none'; };
+    retryBtn.onclick = () => { reset(); state = 'PLAYING'; gameOverMenu.style.display = 'none'; };
+    window.onkeydown = (e) => { if(e.code === 'Space') jump(); };
+    canvas.onmousedown = jump;
+    loop();
+})();
+</script>
+"""
+
+display(HTML(game_html))
